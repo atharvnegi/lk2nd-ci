@@ -1,0 +1,91 @@
+name: Build selected target
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: lk2nd repository to build (owner/name)
+        type: string
+        default: samsung-msm8953-dev/android_external_lk2nd
+      ref:
+        description: Branch, tag or commit (empty = the repo's default branch)
+        type: string
+        required: false
+        default: ""
+      project:
+        description: Project to build
+        type: choice
+        default: lk2nd
+        options:
+          - lk2nd
+          - lk1st
+      platform:
+        description: Target platform (msm8953 for the Samsung M11)
+        type: choice
+        default: msm8953
+        options:
+          - apq8084
+          - mdm9607
+          - mdm9640
+          - msm8226
+          - msm8610
+          - msm8660
+          - msm8909
+          - msm8916
+          - msm8952
+          - msm8953
+          - msm8960
+          - msm8974
+          - msm8994
+          - msm8996
+      options:
+        description: Extra make options (e.g. DEBUG_FBCON=1 LK2ND_FORCE_FASTBOOT=1)
+        type: string
+        required: false
+        default: ""
+
+jobs:
+  build:
+    name: ${{ inputs.project }}-${{ inputs.platform }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install additional build dependencies
+        run: sudo apt-get install -yqq device-tree-compiler
+        if: inputs.project == 'lk2nd'
+      - name: Install cross compiler
+        uses: carlosperate/arm-none-eabi-gcc-action@v1
+      - run: arm-none-eabi-gcc --version
+      - name: Checkout lk2nd
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.repo }}
+          ref: ${{ inputs.ref }}
+      - name: Build
+        run: git clean -dxf && make -j$(nproc) TOOLCHAIN_PREFIX=arm-none-eabi-
+             ${{ inputs.options }} ${{ inputs.project }}-${{ inputs.platform }}
+      - name: Check image size
+        run: |
+          IMAGE_FILE="build-${{ inputs.project }}-${{ inputs.platform }}/lk2nd.img"
+          IMAGE_SIZE="$(stat -c%s "$IMAGE_FILE")"
+          echo "Checking $IMAGE_FILE with size=$(( IMAGE_SIZE / 1024 ))KiB"
+          if (( IMAGE_SIZE > 512 * 1024 )); then
+            echo "::warning::The lk2nd.img file is too big!"
+            exit 1
+          fi
+        shell: bash
+        if: inputs.project == 'lk2nd'
+      - name: Archive lk2nd artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.project }}-${{ inputs.platform }}
+          path: |
+            build-*/lk.bin
+            build-*/lk2nd.img
+        if: inputs.project == 'lk2nd'
+      - name: Archive lk1st artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.project }}-${{ inputs.platform }}
+          path: |
+            build-*/*.mbn
+            build-*/lk.bin
+        if: inputs.project == 'lk1st'
